@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="RPE-baserat styrketräningsprogram">
+    <meta name="theme-color" content="#1e88e5">
+    <title>Styrkeprogram: RPE 7-10 Progression</title>
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="manifest.json">
+    
+    <!-- Apple Touch Icon -->
+    <link rel="apple-touch-icon" href="icon-192.png">
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; color: #333; margin: 0; padding: 20px; }
+        .container { max-width: 600px; margin: 0 auto; background-color: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { color: #1e88e5; text-align: center; font-size: 1.6em; }
+        
+        .setup-section, .program-section { margin-bottom: 20px; }
+        label { display: block; margin-top: 10px; font-weight: 600; }
+        input, select { width: 100%; padding: 12px; margin-top: 5px; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; }
+        
+        button { width: 100%; padding: 14px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-top: 15px; transition: 0.3s; }
+        #start-btn { background-color: #1e88e5; color: white; }
+        .reset-btn { background-color: #e53935; color: white; margin-top: 40px; }
+        
+        .block { border: 2px solid #e0e0e0; border-radius: 10px; margin-bottom: 25px; overflow: hidden; }
+        .block-header { background-color: #1e88e5; color: white; padding: 12px; font-weight: bold; text-align: center; }
+        
+        .pass { padding: 15px; border-bottom: 1px solid #eee; background-color: #fff; position: relative; }
+        .pass.completed { background-color: #e8f5e9; opacity: 0.8; }
+        
+        .check-container { float: right; cursor: pointer; font-size: 1.2em; }
+
+        .top-set-box { background-color: #fff3e0; border: 1px solid #ffe0b2; padding: 10px; border-radius: 6px; margin-bottom: 8px; border-left: 4px solid #ff9800; }
+        .backoff-box { background-color: #e3f2fd; border: 1px solid #bbdefb; padding: 10px; border-radius: 6px; border-left: 4px solid #2196f3; }
+        
+        .weight-input { 
+            width: 70px; 
+            padding: 4px; 
+            margin: 0 5px; 
+            border: 1px dashed #999; 
+            border-radius: 4px; 
+            text-align: center; 
+            font-weight: bold;
+            color: #d32f2f;
+            background: rgba(255,255,255,0.5);
+        }
+        .weight-label { font-size: 0.9em; color: #666; }
+
+        .cycle-end { background-color: #f1f8e9; padding: 20px; border: 2px dashed #689f38; border-radius: 10px; text-align: center; }
+        
+        /* Install prompt */
+        .install-prompt { 
+            background: #4caf50; 
+            color: white; 
+            padding: 15px; 
+            text-align: center; 
+            border-radius: 8px; 
+            margin-bottom: 20px;
+            display: none;
+        }
+        .install-prompt button {
+            background: white;
+            color: #4caf50;
+            padding: 10px 20px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Install prompt -->
+    <div id="install-prompt" class="install-prompt">
+        <p><strong>📱 Installera appen på din telefon!</strong></p>
+        <p>Lägg till på hemskärmen för enklare åtkomst</p>
+        <button id="install-btn">Installera</button>
+        <button onclick="document.getElementById('install-prompt').style.display='none'" style="background:#ddd;color:#333;">Stäng</button>
+    </div>
+
+    <h1>Top-Set & Back-Off (5x5)</h1>
+
+    <div id="setup-form" class="setup-section">
+        <label>Välj Övning:</label>
+        <select id="exercise">
+            <option value="Bänkpress">Bänkpress</option>
+            <option value="Knäböj">Knäböj</option>
+            <option value="Marklyft">Marklyft</option>
+            <option value="Strikt OHP">Strikt OHP</option>
+        </select>
+        <label>Ditt nuvarande 1RM (kg):</label>
+        <input type="number" id="one-rm" value="100" step="2.5">
+        <button id="start-btn" onclick="initProgram()">Starta Program</button>
+    </div>
+
+    <div id="program-display" class="program-section" style="display:none;"></div>
+
+    <button class="reset-btn" onclick="resetAll()">Nollställ allt</button>
+</div>
+
+<script>
+    let state = {
+        exercise: "",
+        baseRM: 0,
+        completed: [],
+        cycle: 1,
+        overrides: {}
+    };
+
+    const PROCENT = [0.80, 0.83, 0.86, 0.88];
+    const BACKOFF_PCT = 0.75;
+
+    function round(w) { return Math.round(w / 2.5) * 2.5; }
+
+    function initProgram() {
+        state.exercise = document.getElementById('exercise').value;
+        state.baseRM = parseFloat(document.getElementById('one-rm').value);
+        state.completed = [];
+        state.overrides = {};
+        state.cycle = 1;
+        save();
+        render();
+    }
+
+    function updateOverride(id, val) {
+        state.overrides[id] = val;
+        save();
+    }
+
+    function togglePass(id) {
+        if (state.completed.includes(id)) {
+            state.completed = state.completed.filter(i => i !== id);
+        } else {
+            state.completed.push(id);
+        }
+        save();
+        render();
+    }
+
+    function render() {
+        document.getElementById('setup-form').style.display = 'none';
+        const display = document.getElementById('program-display');
+        display.style.display = 'block';
+        display.innerHTML = `<h2>Cykel ${state.cycle}: ${state.exercise}</h2>`;
+
+        for (let w = 0; w < 4; w++) {
+            const weekNum = w + 1;
+            const defaultTop = round(state.baseRM * PROCENT[w]);
+            const defaultBO = round(state.baseRM * BACKOFF_PCT);
+
+            let blockHtml = `<div class="block">
+                <div class="block-header">VECKA ${weekNum} (RPE ${w + 7})</div>`;
+
+            for (let p = 1; p <= 3; p++) {
+                const id = `w${weekNum}p${p}`;
+                const topId = id + '_top';
+                const boId = id + '_bo';
+                const isDone = state.completed.includes(id);
+                
+                const topWeight = state.overrides[topId] || defaultTop;
+                const boWeight = state.overrides[boId] || defaultBO;
+
+                blockHtml += `<div class="pass ${isDone ? 'completed' : ''}">
+                    <div class="check-container" onclick="togglePass('${id}')">${isDone ? '✅' : '⬜'}</div>
+                    <strong>Pass ${p}</strong><br><br>`;
+                
+                if (p === 1) {
+                    blockHtml += `<div class="top-set-box">
+                        <span class="weight-label">Top-Set:</span> 
+                        <input type="number" class="weight-input" value="${topWeight}" step="2.5" onchange="updateOverride('${topId}', this.value)"> 
+                        <strong>kg x 3 reps</strong>
+                    </div>`;
+                }
+                
+                blockHtml += `<div class="backoff-box">
+                    <span class="weight-label">5x5 Back-Off:</span> 
+                    <input type="number" class="weight-input" value="${boWeight}" step="2.5" onchange="updateOverride('${boId}', this.value)"> 
+                    <strong>kg</strong>
+                </div>
+                </div>`;
+            }
+            blockHtml += `</div>`;
+            display.innerHTML += blockHtml;
+        }
+        checkCycleEnd();
+    }
+
+    function checkCycleEnd() {
+        const totalPasses = 12;
+        if (state.completed.length >= totalPasses) {
+            const display = document.getElementById('program-display');
+            display.innerHTML += `
+                <div class="cycle-end">
+                    <h3>Grattis! Cykeln är klar.</h3>
+                    <p>Hur mycket vill du öka ditt 1RM inför nästa cykel?</p>
+                    <select id="inc-val">
+                        <option value="2.5">2.5 kg</option>
+                        <option value="5" selected>5.0 kg</option>
+                        <option value="7.5">7.5 kg</option>
+                        <option value="10">10.0 kg</option>
+                    </select>
+                    <button onclick="nextCycle()" style="background-color:#43a047; color:white;">Starta ny cykel</button>
+                </div>`;
+        }
+    }
+
+    function nextCycle() {
+        const inc = parseFloat(document.getElementById('inc-val').value);
+        state.baseRM += inc;
+        state.completed = [];
+        state.overrides = {};
+        state.cycle++;
+        save();
+        render();
+        window.scrollTo(0,0);
+    }
+
+    function save() { localStorage.setItem('liftingState_v4', JSON.stringify(state)); }
+    function load() {
+        const data = localStorage.getItem('liftingState_v4');
+        if (data) {
+            state = JSON.parse(data);
+            render();
+        }
+    }
+    function resetAll() { if(confirm("Radera allt?")) { localStorage.removeItem('liftingState_v4'); location.reload(); } }
+
+    // PWA Install functionality
+    let deferredPrompt;
+    
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        document.getElementById('install-prompt').style.display = 'block';
+    });
+
+    document.getElementById('install-btn').addEventListener('click', async () => {
+        if (deferredPrompt) {
+            deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            deferredPrompt = null;
+            document.getElementById('install-prompt').style.display = 'none';
+        }
+    });
+
+    // Register Service Worker
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js')
+            .then(reg => console.log('Service Worker registrerad'))
+            .catch(err => console.log('Service Worker fel:', err));
+    }
+
+    window.onload = load;
+</script>
+
+</body>
+</html>
